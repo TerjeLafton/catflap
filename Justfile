@@ -22,3 +22,15 @@ load-proxy-image: build-proxy-image
 
 run:
     go run cmd/manager/main.go
+
+demo-port-forward:
+    kubectl port-forward service/catflap-proxy-test-gateway 8080:80
+
+demo-logs:
+    kubectl logs -f deployment/catflap-proxy-test-gateway
+
+demo-curl:
+    curl -s -H "Host: app.example.com" http://localhost:8080
+
+demo-curl-unknown:
+    curl -s -o /dev/null -w "%{http_code}" -H "Host: unknown.example.com" http://localhost:8080

@@ -78,11 +78,13 @@ func main() {
 						req.Host = target.Host
 					},
 				}
+				slog.Info("proxying request", "host", host, "path", r.URL.Path, "backend", target.Host)
 				proxy.ServeHTTP(w, r)
 				return
 			}
 		}
 
+		slog.Info("no route matched", "host", host, "path", r.URL.Path)
 		http.NotFound(w, r)
 	})
 
