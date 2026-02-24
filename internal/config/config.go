@@ -5,22 +5,8 @@ type Config struct {
 }
 
 type Route struct {
-	Hostnames []string `json:"hostnames,omitempty"`
-	Rules     []Rule   `json:"rules"`
-}
-
-type Rule struct {
-	Matches     []Match      `json:"matches"`
-	BackendRefs []BackendRef `json:"backendRefs"`
-}
-
-type Match struct {
-	Path *PathMatch `json:"path,omitempty"`
-}
-
-type PathMatch struct {
-	Type  string `json:"type"`
-	Value string `json:"value"`
+	Hostnames  []string   `json:"hostnames,omitempty"`
+	BackendRef BackendRef `json:"backendRef"`
 }
 
 type BackendRef struct {

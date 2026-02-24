@@ -121,20 +121,8 @@ func buildConfig(gatewayName, gatewayNamespace string, routes gatewayv1.HTTPRout
 		}
 
 		for _, rule := range httpRoute.Spec.Rules {
-			var cfgRule config.Rule
-
-			for _, match := range rule.Matches {
-				var cfgMatch config.Match
-				if match.Path != nil {
-					cfgMatch.Path = &config.PathMatch{
-						Type:  string(*match.Path.Type),
-						Value: *match.Path.Value,
-					}
-				}
-				cfgRule.Matches = append(cfgRule.Matches, cfgMatch)
-			}
-
-			for _, backend := range rule.BackendRefs {
+			if len(rule.BackendRefs) > 0 {
+				backend := rule.BackendRefs[0]
 				ns := httpRoute.Namespace
 				if backend.Namespace != nil {
 					ns = string(*backend.Namespace)
@@ -143,14 +131,13 @@ func buildConfig(gatewayName, gatewayNamespace string, routes gatewayv1.HTTPRout
 				if backend.Port != nil {
 					port = int(*backend.Port)
 				}
-				cfgRule.BackendRefs = append(cfgRule.BackendRefs, config.BackendRef{
+				route.BackendRef = config.BackendRef{
 					Name:      string(backend.Name),
 					Namespace: ns,
 					Port:      port,
-				})
+				}
+				break
 			}
-
-			route.Rules = append(route.Rules, cfgRule)
 		}
 
 		cfg.Routes = append(cfg.Routes, route)

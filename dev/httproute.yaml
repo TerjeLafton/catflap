@@ -9,10 +9,6 @@ spec:
   hostnames:
   - "app.example.com"
   rules:
-  - matches:
-    - path:
-        type: PathPrefix
-        value: /
-    backendRefs:
+  - backendRefs:
     - name: test-backend
       port: 80

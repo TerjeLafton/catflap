@@ -60,28 +60,30 @@ func main() {
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		currentCfg := cfg.Load()
+		host := strings.Split(r.Host, ":")[0]
 
-		backend, ok := findBackend(currentCfg, r)
-		if !ok {
-			http.NotFound(w, r)
-			return
+		for _, route := range currentCfg.Routes {
+			if slices.Contains(route.Hostnames, host) {
+				target, err := url.Parse(fmt.Sprintf("http://%s.%s.svc:%d", route.BackendRef.Name, route.BackendRef.Namespace, route.BackendRef.Port))
+				if err != nil {
+					slog.Error("failed to parse backend URL", "error", err)
+					http.Error(w, "bad gateway", http.StatusBadGateway)
+					return
+				}
+
+				proxy := &httputil.ReverseProxy{
+					Director: func(req *http.Request) {
+						req.URL.Scheme = target.Scheme
+						req.URL.Host = target.Host
+						req.Host = target.Host
+					},
+				}
+				proxy.ServeHTTP(w, r)
+				return
+			}
 		}
 
-		target, err := url.Parse(fmt.Sprintf("http://%s.%s.svc:%d", backend.Name, backend.Namespace, backend.Port))
-		if err != nil {
-			slog.Error("failed to parse backend URL", "error", err)
-			http.Error(w, "bad gateway", http.StatusBadGateway)
-			return
-		}
-
-		proxy := &httputil.ReverseProxy{
-			Director: func(req *http.Request) {
-				req.URL.Scheme = target.Scheme
-				req.URL.Host = target.Host
-				req.Host = target.Host
-			},
-		}
-		proxy.ServeHTTP(w, r)
+		http.NotFound(w, r)
 	})
 
 	slog.Info("starting proxy", "addr", ":8080")
@@ -89,43 +91,6 @@ func main() {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)
 	}
-}
-
-func findBackend(cfg *config.Config, r *http.Request) (config.BackendRef, bool) {
-	host := strings.Split(r.Host, ":")[0]
-
-	for _, route := range cfg.Routes {
-		if len(route.Hostnames) > 0 && !matchesHostname(host, route.Hostnames) {
-			continue
-		}
-
-		for _, rule := range route.Rules {
-			if matchesRule(r, rule) && len(rule.BackendRefs) > 0 {
-				return rule.BackendRefs[0], true
-			}
-		}
-	}
-
-	return config.BackendRef{}, false
-}
-
-func matchesHostname(host string, hostnames []string) bool {
-	return slices.Contains(hostnames, host)
-}
-
-func matchesRule(r *http.Request, rule config.Rule) bool {
-	if len(rule.Matches) == 0 {
-		return true
-	}
-
-	for _, match := range rule.Matches {
-		if match.Path != nil && !strings.HasPrefix(r.URL.Path, match.Path.Value) {
-			continue
-		}
-		return true
-	}
-
-	return false
 }
 
 func loadConfig() (*config.Config, error) {
