@@ -15,8 +15,7 @@ type Rule struct {
 }
 
 type Match struct {
-	Path   *PathMatch `json:"path,omitempty"`
-	Method string     `json:"method,omitempty"`
+	Path *PathMatch `json:"path,omitempty"`
 }
 
 type PathMatch struct {
@@ -28,5 +27,4 @@ type BackendRef struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`
 	Port      int    `json:"port"`
-	Weight    int    `json:"weight"`
 }

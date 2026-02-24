@@ -6,8 +6,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -39,27 +37,8 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	var gatewayClass gatewayv1.GatewayClass
-	gatewayClassKey := client.ObjectKey{Name: string(gateway.Spec.GatewayClassName)}
-	if err := r.Get(ctx, gatewayClassKey, &gatewayClass); err != nil {
-		if apierrors.IsNotFound(err) {
-			log.Error(err, "requested GatewayClass could not be found", "name", string(gateway.Spec.GatewayClassName))
-
-			meta.SetStatusCondition(&gateway.Status.Conditions, metav1.Condition{
-				Type:               string(gatewayv1.GatewayConditionAccepted),
-				Status:             metav1.ConditionFalse,
-				Reason:             string(gatewayv1.GatewayReasonInvalidParameters),
-				Message:            "GatewayClass not found",
-				ObservedGeneration: gateway.Generation,
-			})
-			if updateErr := r.Status().Update(ctx, &gateway); updateErr != nil {
-				log.Error(updateErr, "failed to update status")
-			}
-
-			return ctrl.Result{}, err
-		}
-
-		log.Error(err, "failed to fetch GatewayClass", "name", string(gateway.Spec.GatewayClassName))
-		return ctrl.Result{}, err
+	if err := r.Get(ctx, client.ObjectKey{Name: string(gateway.Spec.GatewayClassName)}, &gatewayClass); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
 	if gatewayClass.Spec.ControllerName != controllerName {
@@ -81,7 +60,7 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.SetControllerReference(&gateway, configMap, r.Scheme)
 	})
 	if err != nil {
-		return ctrl.Result{}, r.setNotProgrammed(ctx, &gateway, err, "Failed to reconcile proxy config")
+		return ctrl.Result{}, err
 	}
 	log.Info("reconciled proxy config", "operation", op)
 
@@ -127,7 +106,7 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.SetControllerReference(&gateway, deployment, r.Scheme)
 	})
 	if err != nil {
-		return ctrl.Result{}, r.setNotProgrammed(ctx, &gateway, err, "Failed to reconcile proxy deployment")
+		return ctrl.Result{}, err
 	}
 	log.Info("reconciled proxy deployment", "operation", op)
 
@@ -152,103 +131,9 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.SetControllerReference(&gateway, service, r.Scheme)
 	})
 	if err != nil {
-		return ctrl.Result{}, r.setNotProgrammed(ctx, &gateway, err, "Failed to reconcile proxy service")
+		return ctrl.Result{}, err
 	}
 	log.Info("reconciled proxy service", "operation", op)
 
-	gateway.Status.Addresses = nil
-	for _, ingress := range service.Status.LoadBalancer.Ingress {
-		gateway.Status.Addresses = append(gateway.Status.Addresses, gatewayv1.GatewayStatusAddress{
-			Value: ingress.IP,
-		})
-	}
-
-	r.setProgrammed(ctx, &gateway)
-
 	return ctrl.Result{}, nil
-}
-
-func (r *GatewayReconciler) setProgrammed(ctx context.Context, gw *gatewayv1.Gateway) {
-	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:               string(gatewayv1.GatewayConditionAccepted),
-		Status:             metav1.ConditionTrue,
-		Reason:             string(gatewayv1.GatewayReasonAccepted),
-		Message:            "Gateway accepted",
-		ObservedGeneration: gw.Generation,
-	})
-	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:               string(gatewayv1.GatewayConditionProgrammed),
-		Status:             metav1.ConditionTrue,
-		Reason:             string(gatewayv1.GatewayReasonProgrammed),
-		Message:            "Proxy deployment is ready",
-		ObservedGeneration: gw.Generation,
-	})
-
-	gw.Status.Listeners = nil
-	for _, l := range gw.Spec.Listeners {
-		gw.Status.Listeners = append(gw.Status.Listeners, gatewayv1.ListenerStatus{
-			Name: l.Name,
-			SupportedKinds: []gatewayv1.RouteGroupKind{{
-				Group: groupPtr(gatewayv1.GroupName),
-				Kind:  "HTTPRoute",
-			}},
-			Conditions: []metav1.Condition{
-				{
-					Type:               string(gatewayv1.ListenerConditionAccepted),
-					Status:             metav1.ConditionTrue,
-					Reason:             string(gatewayv1.ListenerReasonAccepted),
-					Message:            "Listener accepted",
-					ObservedGeneration: gw.Generation,
-					LastTransitionTime: metav1.Now(),
-				},
-				{
-					Type:               string(gatewayv1.ListenerConditionProgrammed),
-					Status:             metav1.ConditionTrue,
-					Reason:             string(gatewayv1.ListenerReasonProgrammed),
-					Message:            "Listener programmed",
-					ObservedGeneration: gw.Generation,
-					LastTransitionTime: metav1.Now(),
-				},
-				{
-					Type:               string(gatewayv1.ListenerConditionResolvedRefs),
-					Status:             metav1.ConditionTrue,
-					Reason:             string(gatewayv1.ListenerReasonResolvedRefs),
-					Message:            "All references resolved",
-					ObservedGeneration: gw.Generation,
-					LastTransitionTime: metav1.Now(),
-				},
-			},
-		})
-	}
-
-	if updateErr := r.Status().Update(ctx, gw); updateErr != nil {
-		log.FromContext(ctx).Error(updateErr, "failed to update status")
-	}
-}
-
-func (r *GatewayReconciler) setNotProgrammed(ctx context.Context, gw *gatewayv1.Gateway, err error, message string) error {
-	log.FromContext(ctx).Error(err, message)
-	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:               string(gatewayv1.GatewayConditionAccepted),
-		Status:             metav1.ConditionTrue,
-		Reason:             string(gatewayv1.GatewayReasonAccepted),
-		Message:            "Gateway accepted",
-		ObservedGeneration: gw.Generation,
-	})
-	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:               string(gatewayv1.GatewayConditionProgrammed),
-		Status:             metav1.ConditionFalse,
-		Reason:             string(gatewayv1.GatewayReasonInvalid),
-		Message:            message,
-		ObservedGeneration: gw.Generation,
-	})
-	if updateErr := r.Status().Update(ctx, gw); updateErr != nil {
-		log.FromContext(ctx).Error(updateErr, "failed to update status")
-	}
-	return err
-}
-
-func groupPtr(name string) *gatewayv1.Group {
-	group := gatewayv1.Group(name)
-	return &group
 }

@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -105,45 +104,6 @@ func (r *HTTPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		log.Info("updated config", "gateway", gateway.GetName())
 	}
 
-	var parentStatuses []gatewayv1.RouteParentStatus
-	for _, ps := range route.Status.Parents {
-		if ps.ControllerName != gatewayv1.GatewayController(controllerName) {
-			parentStatuses = append(parentStatuses, ps)
-		}
-	}
-	for _, parentRef := range route.Spec.ParentRefs {
-		if !isMyGateway(parentRef, route.Namespace, myGateways) {
-			continue
-		}
-		parentStatuses = append(parentStatuses, gatewayv1.RouteParentStatus{
-			ParentRef:      parentRef,
-			ControllerName: gatewayv1.GatewayController(controllerName),
-			Conditions: []metav1.Condition{
-				{
-					Type:               string(gatewayv1.RouteConditionAccepted),
-					Status:             metav1.ConditionTrue,
-					Reason:             string(gatewayv1.RouteReasonAccepted),
-					Message:            "Route accepted",
-					ObservedGeneration: route.Generation,
-					LastTransitionTime: metav1.Now(),
-				},
-				{
-					Type:               string(gatewayv1.RouteConditionResolvedRefs),
-					Status:             metav1.ConditionTrue,
-					Reason:             string(gatewayv1.RouteReasonResolvedRefs),
-					Message:            "All references resolved",
-					ObservedGeneration: route.Generation,
-					LastTransitionTime: metav1.Now(),
-				},
-			},
-		})
-	}
-	route.Status.Parents = parentStatuses
-	if err := r.Status().Update(ctx, &route); err != nil {
-		log.Error(err, "failed to update HTTPRoute status")
-		return ctrl.Result{}, err
-	}
-
 	return ctrl.Result{}, nil
 }
 
@@ -171,9 +131,6 @@ func buildConfig(gatewayName, gatewayNamespace string, routes gatewayv1.HTTPRout
 						Value: *match.Path.Value,
 					}
 				}
-				if match.Method != nil {
-					cfgMatch.Method = string(*match.Method)
-				}
 				cfgRule.Matches = append(cfgRule.Matches, cfgMatch)
 			}
 
@@ -200,19 +157,6 @@ func buildConfig(gatewayName, gatewayNamespace string, routes gatewayv1.HTTPRout
 	}
 
 	return &cfg
-}
-
-func isMyGateway(ref gatewayv1.ParentReference, routeNamespace string, gateways []gatewayv1.Gateway) bool {
-	ns := routeNamespace
-	if ref.Namespace != nil {
-		ns = string(*ref.Namespace)
-	}
-	for _, gw := range gateways {
-		if gw.Name == string(ref.Name) && gw.Namespace == ns {
-			return true
-		}
-	}
-	return false
 }
 
 func routeTargetsGateway(route gatewayv1.HTTPRoute, gatewayName, gatewayNamespace string) bool {

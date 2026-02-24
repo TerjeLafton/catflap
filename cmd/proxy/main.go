@@ -119,20 +119,8 @@ func matchesRule(r *http.Request, rule config.Rule) bool {
 	}
 
 	for _, match := range rule.Matches {
-		if match.Method != "" && match.Method != r.Method {
+		if match.Path != nil && !strings.HasPrefix(r.URL.Path, match.Path.Value) {
 			continue
-		}
-		if match.Path != nil {
-			switch match.Path.Type {
-			case "PathPrefix":
-				if !strings.HasPrefix(r.URL.Path, match.Path.Value) {
-					continue
-				}
-			case "Exact":
-				if r.URL.Path != match.Path.Value {
-					continue
-				}
-			}
 		}
 		return true
 	}
